@@ -17,3 +17,14 @@
 .living-lore ins {background:#23995b38;text-decoration:none}
 .living-lore del {background:#e4454930}
 .living-lore .ll-alert {border-left:3px solid #db9743;padding-left:8px}
+.living-lore .ll-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,40%);align-items:center;gap:6px}
+.living-lore .ll-list {max-height:14em;overflow-y:auto;border:1px solid var(--SmartThemeBorderColor,#8886);border-radius:8px}
+.living-lore .ll-entry {display:flex;flex-direction:column;align-items:start;gap:2px;width:100%;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:8px;border:0;border-inline-start:3px solid transparent;white-space:normal;overflow-wrap:anywhere}
+.living-lore .ll-entry + .ll-entry {border-top:1px solid #8884}
+.living-lore .ll-entry:hover {background:#8882}
+.living-lore .ll-entry[aria-pressed=true] {background:#439d8b26;border-inline-start-color:#52ae9b}
+.living-lore .ll-compare {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:8px}
+.living-lore .ll-compare pre {margin:5px 0;background:#8881;padding:8px;border-radius:6px}
+.living-lore .ll-list,.living-lore .ll-compare>div,.living-lore .ll-filters>* {min-width:0}
+.living-lore .ll-compare mark {color:inherit;background:#e4454945;text-decoration:line-through;border-radius:3px}
+.living-lore .ll-compare>div+div mark {background:#23995b55;text-decoration:none}
