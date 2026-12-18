@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {key,defaults,detect,render,overlay,apply,undo,stamp,parseResponse,addSpan,transcript,valid,scanWindow,formatConflict} from '../core.js';
+import {key,defaults,detect,render,overlay,apply,undo,stamp,parseResponse,addSpan,transcript,valid,scanWindow,formatConflict,trackingStatus} from '../core.js';
 const base='<hana>\r\n## Identity\r\nName: Hana\r\nOccupation: Adventurer  \r\n\r\n## Relationships\r\nPaige: Friend.\r\n</hana>';
 const k=key('NPC',12), ms=transcript([{mes:'Hana joined the guild.'}]);
 const entry=()=>({base,values:{},track:true,fields:detect(base).map((x,i)=>({...x,allow:i!==0})),history:[]});
@@ -152,4 +152,31 @@ test('disabled sources, disabled extension and unknown versions never overlay',(
     data.personaLore[0].disable=true;
     assert.equal(overlay(data,{...s,enabled:true},ms),0);
     assert.equal(data.personaLore[0].content,base);
+});
+
+test('tracking alone never unlocks a field and pausing preserves permissions',()=>{
+    const e={track:false,fields:detect(base)};
+    assert.equal(trackingStatus().label,'Not tracked');
+    e.track=true;
+    assert.deepEqual(trackingStatus(e),{tracked:true,unlocked:0,ready:false,label:'All fields locked'});
+    e.fields[1].allow=true;
+    assert.equal(trackingStatus(e).ready,true);
+    assert.equal(trackingStatus(e).unlocked,1);
+    assert.equal(e.fields[0].allow,false);
+    e.track=false;
+    assert.equal(trackingStatus(e).ready,false);
+    assert.equal(trackingStatus(e).unlocked,1);
+    e.track=true;
+    assert.equal(trackingStatus(e).ready,true);
+    e.fields[1].allow=false;
+    assert.equal(trackingStatus(e).ready,false);
+});
+
+test('the scanner and entry list exclude suspended, conflicted and fieldless entries',()=>{
+    const e=entry();
+    assert.equal(trackingStatus(e,'Master changed').ready,false);
+    e.suspended=true;
+    assert.equal(trackingStatus(e).ready,false);
+    assert.equal(trackingStatus(e).label,'Suspended');
+    assert.equal(trackingStatus({track:true,fields:[]}).ready,false);
 });

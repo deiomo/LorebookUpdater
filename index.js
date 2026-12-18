@@ -1,4 +1,4 @@
-import {key,defaults,transcript,scanWindow,stamp,valid,detect,addSpan,value,render,overlay,parseResponse,validate,apply,undo,formatConflict} from './core.js';
+import {key,defaults,trackingStatus,transcript,scanWindow,stamp,valid,detect,addSpan,value,render,overlay,parseResponse,validate,apply,undo,formatConflict} from './core.js';
 
 const ctx=()=>SillyTavern.getContext(), ns='deiomoLivingLore';
 const {eventSource:bus,eventTypes:T}=ctx();
@@ -91,11 +91,11 @@ async function scan(automatic=false,rescan=false){
     if(original.version!==1)return;
     if(original.pending.length){if(!automatic)report('Review or discard the existing proposals first.');return;}
     const s=structuredClone(original),ms=messages();
-    if(automatic&&!Object.values(s.entries).some(e=>e.track&&!e.suspended&&e.fields.some(f=>f.allow)))return;
-    if(!valid(ms,s.cursor)&&!rescan){report('History changed. Undo or reset affected entries, then use Rescan recent.');return;}
+    if(automatic&&!Object.values(s.entries).some(e=>trackingStatus(e).ready))return;
+    if(!valid(ms,s.cursor)&&!rescan){report('History changed. Undo or reset affected entries, then scan the last 40 messages.');return;}
     const start=rescan?Math.max(0,ms.length-40):s.cursor?.n??Math.max(0,ms.length-40);
     if(automatic&&(!s.interval||ms.slice(start).filter(x=>x.role==='assistant').length<s.interval))return;
-    if(start>=ms.length){if(!automatic)report('No new messages. Use Rescan recent to check existing messages.');return;}
+    if(start>=ms.length){if(!automatic)report('No new messages. Use Scan last 40 messages to check existing messages.');return;}
     if(rescan&&s.cursor&&valid(ms,s.cursor)&&s.cursor.n<start&&
         !confirm('Rescanning recent messages will skip '+(start-s.cursor.n)+' unseen messages. Continue?'))return;
     const snapshot=stamp(ms),metadata=JSON.stringify(original);
@@ -107,8 +107,8 @@ async function scan(automatic=false,rescan=false){
     busy=true;draw();
     try{
         await refresh();assertCurrent();
-        const entries=Object.entries(s.entries).filter(([k,e])=>e.track&&!e.suspended&&e.fields.some(f=>f.allow)&&!conflict(e,k,ms));
-        if(!entries.length)throw Error('Select a tracked entry and allow at least one field with a valid source.');
+        const entries=Object.entries(s.entries).filter(([k,e])=>trackingStatus(e).ready&&!conflict(e,k,ms));
+        if(!entries.length)throw Error('Press Track beside an entry and unlock at least one field. Check for conflicts or suspension.');
         const {window,first,end}=scanWindow(ms,start,s.overlap);
         const at=stamp(ms,end);
         const proposals=[];
@@ -139,7 +139,22 @@ function schedule(){
 function button(action,label,off=false,i=''){
     return '<button type="button" class="menu_button" data-do="'+action+'" data-i="'+i+'"'+disabled(off)+'>'+esc(label)+'</button>';
 }
+function step(n,title){
+    return '<h4 class="ll-step"><span>'+n+'</span>'+esc(title)+'</h4>';
+}
+function entryRow({k,title,book,uid,tags,status,problem},i){
+    const action=status.tracked?'Pause':'Track';
+    const info=tags.filter(tag=>!['Tracked','Not tracked'].includes(tag));
+    const sub=status.tracked?'Tracked · '+status.label:status.label;
+    return '<div class="ll-item">'+
+        '<button type="button" class="ll-entry" data-do="selected" data-i="'+i+'" aria-pressed="'+(k===selected)+'">'+
+        '<span><b>'+esc(title)+'</b> <small>'+esc(book)+' #'+esc(uid)+'</small></span>'+
+        '<small class="'+(status.ready?'ll-active':'')+'">'+esc([sub,...info].join(' · '))+'</small></button>'+
+        '<button type="button" class="menu_button ll-track" data-tracked="'+status.tracked+'" data-do="track" data-i="'+i+'" '+
+        'aria-label="'+action+' '+esc(title)+'"'+disabled(!status.tracked&&!!problem)+'>'+action+'</button></div>';
+}
 function draw(){
+
     if(!root)return;
     let s;
     try{s=current();}catch(err){root.textContent=err.message;return;}
@@ -147,26 +162,27 @@ function draw(){
     const ms=messages(), keys=[...new Set([...sources.keys(),...Object.keys(s.entries)])];
     const profiles=ctx().extensionSettings?.connectionManager?.profiles||[];
     const pendingKeys=new Set(s.pending.map(p=>p.k));
-    const rows=keys.map(k=>{
+    const allRows=keys.map(k=>{
         const row=s.entries[k], source=sources.get(k), [book,uid]=JSON.parse(k);
         const title=source?.title||row.title;
         const problem=row?conflict(row,k,ms):source.disable?'Disabled in World Info':'';
+        const status=trackingStatus(row,problem);
         const modified=!!row&&Object.keys(row.values).length>0;
-        const tags=[row?.track?'Tracked':'Locked',row?.suspended&&'Suspended',modified&&'Modified',
+        const tags=[status.tracked?'Tracked':'Not tracked',modified&&'Modified',
             pendingKeys.has(k)&&'Pending review',problem&&'Conflict'].filter(Boolean);
-        return {k,title,book,uid,tags};
-    }).filter(r=>(filter==='all'||r.tags.includes(filter))&&
+        return {k,title,book,uid,tags,status,problem};
+    });
+    const rows=allRows.filter(r=>(filter==='all'||r.tags.includes(filter))&&
         (r.book+' '+r.title+' #'+r.uid).toLowerCase().includes(query.trim().toLowerCase()));
     listed=rows.map(r=>r.k);
     if(!listed.includes(selected))selected=listed[0]||'';
     const src=sources.get(selected),e=s.entries[selected]||(src&&newEntry(src));
     panelEntry=e;
-    const problem=e?conflict(e,selected,ms):'';
-    const options=rows.map(({k,title,book,uid,tags},i)=>
-        '<button type="button" class="ll-entry" data-do="selected" data-i="'+i+'" aria-pressed="'+(k===selected)+'">'+
-        '<span><b>'+esc(title)+'</b> <small>'+esc(book)+' #'+esc(uid)+'</small></span>'+
-        '<small>'+tags.join(' · ')+'</small></button>').join('');
-    const filters=['all','Tracked','Modified','Locked','Pending review','Conflict'].map(f=>
+    const active=rows.find(r=>r.k===selected);
+    const tracked=allRows.filter(r=>r.status.tracked).length;
+    const ready=allRows.filter(r=>r.status.ready).length;
+    const options=rows.map(entryRow).join('');
+    const filters=['all','Tracked','Not tracked','Modified','Pending review','Conflict'].map(f=>
         '<option value="'+f+'"'+(filter===f?' selected':'')+'>'+(f==='all'?'All entries':f)+'</option>').join('');
     const last=s.lastScan;
     const scanInfo=last?'<small>Last scan · '+esc(new Date(last.when).toLocaleString())+
@@ -182,29 +198,47 @@ function draw(){
     }).join('');
     const openPanels=Array.from(root.querySelectorAll('details[open]')).map(d=>d.querySelector('summary').textContent);
     const scroll=root.querySelector('.ll-list')?.scrollTop??0;
-    root.innerHTML='<fieldset'+disabled(busy||saving)+'><small>'+esc(ctx().getCurrentChatId())+' · Master read-only</small><label><input type="checkbox" data-set="enabled"'+check(s.enabled)+'> Enable for this chat</label>'+
-    '<div class="ll-row">'+button('refresh','Refresh entries')+button('scan','Scan new',!s.enabled)+button('recent','Rescan recent',!s.enabled)+'</div>'+
+    const blocked=!s.enabled?'Enable Living Lore for this chat first.':
+        !scanned?'Refresh entries to load World Info.':
+        proposals?'Review or discard the pending changes before scanning again.':
+        !tracked?'Press Track beside a character or lore entry.':
+        !ready?'Unlock a field on a tracked entry. Resolve any conflicts or suspensions first.':'';
+    const scope=ready===1?'One entry is ready.':'All '+ready+' ready entries will be scanned.';
+    const mode=s.mode==='auto'?'Changes apply automatically':'You review changes first';
+    const schedule=s.interval?'Every '+esc(s.interval)+' assistant replies':'Manual scans only';
+    root.innerHTML='<fieldset'+disabled(busy||saving)+'>'+
+    '<label class="ll-enable"><input type="checkbox" data-set="enabled"'+check(s.enabled)+'> Enable Living Lore for this chat</label>'+
+    '<small>'+esc(ctx().getCurrentChatId())+' · Master read-only</small>'+
+    '<div class="ll-row ll-overview"><b>'+tracked+' tracked · '+(s.enabled?ready+' ready to scan':'Scans off')+'</b>'+
+    button('refresh','Refresh entries')+'</div>'+
+    step(1,'Choose who to track')+
+    '<small>Press <b>Track</b> to start. Select a name to see its fields.</small>'+
+    '<div class="ll-filters"><input data-search class="text_pole" aria-label="Search characters or lore" placeholder="Search characters or lore" value="'+esc(query)+'">'+
+    '<select aria-label="Filter entries" data-set="filter">'+filters+'</select></div>'+
+    (e?'<div class="ll-list" role="group" aria-label="Characters and lore">'+options+'</div>'+
+        (rows.length>1?'<details class="ll-bulk"><summary>Bulk tracking · '+rows.length+' results</summary>'+
+        '<small>Affects every search result. Field locks stay unchanged.</small><div class="ll-row">'+
+        button('trackListed','Track all results',!listed.some(k=>!s.entries[k]?.track))+
+        button('pauseListed','Pause all results',!listed.some(k=>s.entries[k]?.track))+'</div></details>':'')+
+        editor(e,active,src,s.enabled):
+        '<small>'+(keys.length?'No matches. Change the filter or search.':'Link a World Info book and press Refresh entries.')+'</small>')+
+    step(3,'Scan for updates')+
+    '<small>'+mode+' · '+schedule+'</small>'+
+    (blocked?'<small>'+blocked+'</small>':'<small>'+scope+' Search filters only change the list. To check earlier events, scan the last 40 messages.</small>')+
+    (stale?'<p class="ll-alert">Conversation changed. Check affected profiles, discard old proposals and scan the last 40 messages.</p>':'')+
+    '<div class="ll-row">'+button('scan','Scan new messages',!!blocked||stale)+button('recent','Scan last 40 messages',!!blocked)+'</div>'+
     '<div class="ll-status" role="status"></div>'+
-    '<small>'+Object.values(s.entries).filter(x=>x.track).length+' tracked · '+esc(s.runs)+' completed requests · '+(scanned?'World Info connected':'Refresh to load World Info')+'</small>'+
-    scanInfo+
-    (stale?'<p class="ll-alert">Conversation changed. Check affected profiles, discard old proposals and rescan recent messages.</p>':'')+
     '<details><summary>Scan settings</summary><label>Automatic interval in assistant replies (0 for manual)<input class="text_pole" type="number" min="0" max="500" data-set="interval" value="'+esc(s.interval)+'"></label>'+
     '<label>Earlier messages for context (0–10)<input class="text_pole" type="number" min="0" max="10" data-set="overlap" value="'+esc(s.overlap??2)+'"></label>'+
     '<label>Changes<select data-set="mode"><option value="review">Review each change</option><option value="auto"'+(s.mode==='auto'?' selected':'')+'>Apply automatically</option></select></label>'+
     '<label>Updater connection<select data-set="profile"><option value="">Active connection</option>'+
     profiles.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===s.profile?' selected':'')+'>'+esc(p.name)+'</option>').join('')+
     (s.profile&&!profiles.some(p=>p.id===s.profile)?'<option selected disabled>Profile missing</option>':'')+
-    '</select></label><small>Scans send tracked profiles and recent messages to this provider. Extra requests may cost money. Rescan recent uses up to 40 messages.</small></details>'+
+    '</select></label><small>Scans send tracked profiles and recent messages to this provider. Extra requests may cost money. </small>'+scanInfo+'<small>'+esc(s.runs)+' completed requests</small></details>'+
     (proposals?'<h4>Review changes ('+s.pending.length+')</h4><div class="ll-row">'+
         button('acceptAll','Accept all',stale||!s.enabled||s.pending.some(p=>conflict(s.entries[p.k],p.k,ms)))+
         button('clear','Discard all')+'</div>'+proposals:'')+
-    '<h4>World Info entries · '+rows.length+' of '+keys.length+'</h4>'+
-    '<div class="ll-filters"><input data-search class="text_pole" aria-label="Search book or entry" placeholder="Search book or entry" value="'+esc(query)+'">'+
-    '<select aria-label="Filter entries" data-set="filter">'+filters+'</select></div>'+
-    (e?'<div class="ll-list" role="group" aria-label="Lore entries">'+options+'</div>'+
-        '<div class="ll-row">'+button('trackListed','Track listed',!listed.some(k=>!s.entries[k]?.track))+
-        button('pauseListed','Pause listed',!listed.some(k=>s.entries[k]?.track))+'</div>'+editor(e,problem,src):
-        '<small>'+(keys.length?'No matching entries. Change the filter or search.':'Link a lorebook and refresh entries.')+'</small>')+'</fieldset>';
+    '</fieldset>';
     const list=root.querySelector('.ll-list');
     if(list)list.scrollTop=scroll;
     for(const d of root.querySelectorAll('details'))d.open=openPanels.includes(d.querySelector('summary').textContent);
@@ -237,31 +271,53 @@ function revisionCard(e,h,i){
         esc(h.reason)+(h.evidence?.length?'<small>Messages #'+esc(h.evidence.join(', #'))+'</small>':'')+
         button('restore','Restore before this revision',false,i)+'</div>';
 }
-function editor(e,problem,src){
+function fieldRow(e,f,i,canEdit){
+    const label=f.allow?'Unlocked':'Locked';
+    const action=f.allow?'Lock':'Unlock';
+    const icon=f.allow?'fa-lock-open':'fa-lock';
+    return '<div class="ll-field"><div class="ll-field-text"><b>'+esc(f.label)+'</b>'+
+        '<span>'+esc(value(e,i))+'</span></div>'+
+        '<div class="ll-field-actions"><button type="button" class="menu_button ll-lock" data-do="field" data-i="'+i+
+        '" aria-label="'+action+' '+esc(f.label)+'" title="'+action+' this field" data-unlocked="'+!!f.allow+'">'+
+        '<i class="fa-solid '+icon+'" aria-hidden="true"></i>'+label+'</button>'+
+        (f.allow&&canEdit?button('edit','Edit value',false,i):'')+'</div></div>';
+}
+function editor(e,active,src,enabled){
+    const {problem,title,status}=active;
+    const count=status.unlocked+' of '+e.fields.length+(e.fields.length===1?' field':' fields')+' unlocked';
+    const hint=problem?problem+'. Local changes are inactive.':
+        e.suspended?'The master is in use. Resume the local profile to update fields.':
+        !e.track?'Press Track beside '+title+' to include this entry in scans.':
+        !e.fields.length?'No labeled fields found. Select plain text under Add a custom field.':
+        !status.unlocked?'All fields are locked. Unlock at least one to include '+title+' in scans.':
+        !enabled?'Enable Living Lore for this chat to start scanning.':
+        'Ready to scan · '+count;
+
     const history=e.history.map((h,i)=>revisionCard(e,h,i)).join('');
     const invalid=formatConflict(e);
     const original=src?.content??e.base;
     const master=invalid||original!==e.base?esc(original):highlight(e,false);
     const local=invalid?'Invalid field selection. Restore an earlier revision or reset this entry.':highlight(e,true);
     const [book,uid]=JSON.parse(selected);
-    return '<div class="ll-card"><strong>'+esc(e.title)+'</strong><small>'+esc(book)+' #'+esc(uid)+' · '+
-        (!src?'Unavailable':src.disable?'Disabled in World Info':'Activation controlled by World Info')+'</small>'+
-        '<details><summary>Compare master and local profile</summary><div class="ll-compare">'+
-        '<div><b>'+(src?'Current master':'Saved master')+'</b><pre>'+master+'</pre></div>'+
-        '<div><b>Local profile</b><pre>'+local+'</pre></div></div></details>'+
-    (problem?'<p class="ll-alert">'+esc(problem)+' · Local changes are inactive.</p>':'')+
-    '<label><input type="checkbox" data-set="track"'+check(e.track)+'> Allow updates to this entry</label>'+
-    '<label><input type="checkbox" data-set="suspended"'+check(e.suspended)+'> Suspend local version</label>'+
-    '<small>Unchecked fields stay locked. Pausing updates keeps accepted edits.</small>'+
-    (!e.fields.length?'<small>No editable fields detected. Try selecting plain prose below.</small>':'')+
-    '<div class="ll-row">'+button('all','Allow all fields')+button('none','Lock all')+'</div>'+
-    e.fields.map((f,i)=>'<div class="ll-field"><label><input type="checkbox" data-set="field" data-i="'+i+'"'+check(f.allow)+'> '+esc(f.label)+'</label>'+
-        '<div class="ll-row"><span>'+esc(value(e,i))+'</span>'+button('edit','Edit',!f.allow||!e.track||!!problem||e.suspended||!state()?.enabled,i)+'</div></div>').join('')+
-    '<details><summary>Master text and custom fields</summary><small>Select a value on an unformatted prose line. Headings, labels and code are protected.</small>'+
-    '<textarea data-base readonly class="text_pole" rows="9">\n'+esc(e.base)+'</textarea>'+button('span','Allow selection')+'</details>'+
-    '<label>Update instructions<input class="text_pole" data-set="rules" maxlength="500" value="'+esc(e.rules)+'" placeholder="Only permanent changes"></label>'+
-    '<details><summary>Revision history ('+e.history.length+')</summary>'+history+'</details>'+
-    '<div class="ll-row">'+button('undo','Undo last',!e.history[e.history[0]?.nextUndo??0])+button('reset','Reset entry')+'</div></div>';
+    return step(2,'Choose what can change')+
+    '<div class="ll-card ll-editor"><div><strong>'+esc(title)+'</strong> <small>'+esc(book)+' #'+esc(uid)+'</small></div>'+
+    '<div class="ll-hint'+(problem?' ll-alert':status.ready&&enabled?' ll-ready':'')+'" role="status">'+esc(hint)+'</div>'+
+    (e.suspended?'<label><input type="checkbox" data-set="suspended" checked> Suspend local profile (uncheck to resume)</label>':'')+
+    (e.fields.length?'<small>Tap <b>Locked</b> to allow updates. Tap <b>Unlocked</b> to protect the field again.</small>'+
+    e.fields.map((f,i)=>fieldRow(e,f,i,enabled&&status.ready)).join('')+
+    (enabled&&status.ready?'<small>Use <b>Edit value</b> to make a change by hand.</small>':'')+
+    '<div class="ll-row">'+button('all','Unlock all fields',status.unlocked===e.fields.length)+button('none','Lock all fields',!status.unlocked)+'</div>':'')+
+    '<details><summary>Add a custom field</summary><small>Select a value on an unformatted prose line. Headings, labels and code are protected.</small>'+
+    '<textarea data-base readonly class="text_pole" rows="9">\n'+esc(e.base)+'</textarea>'+button('span','Unlock selected text')+'</details>'+
+    '<details><summary>Compare master and local profile</summary><div class="ll-compare">'+
+    '<div><b>'+(src?'Current master':'Saved master')+'</b><pre>'+master+'</pre></div>'+
+    '<div><b>Local profile</b><pre>'+local+'</pre></div></div></details>'+
+    '<details><summary>Entry settings</summary>'+
+    '<small>Pause tracking to keep accepted edits without further updates. World Info still controls when this entry appears.</small>'+
+    (!e.suspended?'<label><input type="checkbox" data-set="suspended"> Suspend local profile and use master</label>':'')+
+    '<label>Update instructions<input class="text_pole" data-set="rules" maxlength="500" value="'+esc(e.rules)+'" placeholder="Only permanent changes"></label></details>'+
+    '<details><summary>History and reset ('+e.history.length+')</summary>'+history+
+    '<div class="ll-row">'+button('undo','Undo last',!e.history[e.history[0]?.nextUndo??0])+button('reset','Reset entry')+'</div></details></div>';
 }
 async function act(a,i,input){
     if(busy||saving||seenChat!==id()||panelState!==state()){draw();return;}
@@ -275,6 +331,23 @@ async function act(a,i,input){
         return;
     }
     const before=state(),guard=epoch,s=structuredClone(current()),ms=messages();
+    if(a==='track'){
+        const k=listed[i],src=sources.get(k);
+        if(!s.entries[k]&&!src)throw Error('Refresh entries first.');
+        const e=s.entries[k]??=newEntry(src);
+        if(!e.track&&conflict(e,k,ms))throw Error('Resolve the entry conflict before tracking.');
+        if(s.pending.some(p=>p.k===k)&&!confirm('Pause tracking and discard pending changes for '+e.title+'?'))return;
+        e.track=!e.track;
+        discardPending(s,k);
+        await save(s);
+        selected=k;
+        if(filter==='Tracked'||filter==='Not tracked'||filter==='Pending review')filter='all';
+        report('');
+        draw();
+        const target=root.querySelector('.ll-entry[aria-pressed=true]');
+        if(target)target.closest('.ll-item').querySelector('.ll-track').focus({preventScroll:true});
+        return;
+    }
     if(['accept','acceptAll','edit','trackListed','pauseListed'].includes(a)){
         if(generating)throw Error('Wait for generation to finish.');
         const chosen=selected;
@@ -330,8 +403,8 @@ async function act(a,i,input){
         if(a==='reset'){
             if(!confirm('Remove local edits, history and tracking for this entry?'))return;
             delete s.entries[selected];
-        }else if(a==='track'||a==='suspended')e[a]=input.checked;
-        else if(a==='field')e.fields[i].allow=input.checked;
+        }else if(a==='suspended')e.suspended=input.checked;
+        else if(a==='field')e.fields[i].allow=!e.fields[i].allow;
         else if(a==='all'||a==='none')e.fields.forEach(f=>f.allow=a==='all');
         else if(a==='rules')e.rules=input.value;
         else if(a==='undo')undo(e);
@@ -357,7 +430,10 @@ async function act(a,i,input){
         discardPending(s,selected);
     }
     if(!s.cursor&&s.enabled)s.cursor=stamp(ms);
-    await save(s);report(a==='enabled'&&s.enabled?'Enabled. Use Rescan recent to include existing messages.':'Updated this chat.');draw();
+    await save(s);
+    report(['enabled','field','none','all','suspended'].includes(a)?'':'Updated this chat.');
+    draw();
+    if(a==='field')root.querySelector('[data-do=field][data-i="'+i+'"]')?.focus({preventScroll:true});
 }
 function resetView(){
     epoch++;clearTimeout(timer);seenChat=id();sources.clear();scanned=false;selected='';query='';filter='all';note='';generating=false;draw();

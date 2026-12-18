@@ -3,8 +3,10 @@
 .living-lore .ll-row {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .living-lore .ll-row span {flex:1;min-width:80px}
 .living-lore .ll-card {border:1px solid var(--SmartThemeBorderColor,#8886);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
-.living-lore .ll-field {padding:6px 0;border-top:1px solid #8884}
-.living-lore .ll-field .ll-row {font-size:.9em;padding-left:8px}
+.living-lore .ll-field {display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #8884}
+.living-lore .ll-field-text {display:grid;flex:1;min-width:0;gap:3px}
+.living-lore .ll-field-text span {font-size:.92em;opacity:.87;white-space:pre-wrap}
+.living-lore .ll-field-actions {display:grid;gap:5px;font-size:.88em}
 .living-lore label {display:block;cursor:pointer}
 .living-lore small,.living-lore .ll-status {opacity:.85;font-size:.87em}
 .living-lore summary {cursor:pointer;font-weight:600;padding:6px 0}
@@ -19,12 +21,29 @@
 .living-lore .ll-alert {border-left:3px solid #db9743;padding-left:8px}
 .living-lore .ll-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,40%);align-items:center;gap:6px}
 .living-lore .ll-list {max-height:14em;overflow-y:auto;border:1px solid var(--SmartThemeBorderColor,#8886);border-radius:8px}
-.living-lore .ll-entry {display:flex;flex-direction:column;align-items:start;gap:2px;width:100%;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:8px;border:0;border-inline-start:3px solid transparent;white-space:normal;overflow-wrap:anywhere}
-.living-lore .ll-entry + .ll-entry {border-top:1px solid #8884}
+.living-lore .ll-entry {flex:1;min-width:0;display:flex;flex-direction:column;align-items:start;gap:2px;width:100%;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:8px;border:0;white-space:normal;overflow-wrap:anywhere}
+.living-lore .ll-item + .ll-item {border-top:1px solid #8884}
 .living-lore .ll-entry:hover {background:#8882}
-.living-lore .ll-entry[aria-pressed=true] {background:#439d8b26;border-inline-start-color:#52ae9b}
+.living-lore .ll-item:has(.ll-entry[aria-pressed=true]) {background:#439d8b26;border-inline-start-color:#52ae9b}
 .living-lore .ll-compare {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:8px}
 .living-lore .ll-compare pre {margin:5px 0;background:#8881;padding:8px;border-radius:6px}
 .living-lore .ll-list,.living-lore .ll-compare>div,.living-lore .ll-filters>* {min-width:0}
 .living-lore .ll-compare mark {color:inherit;background:#e4454945;text-decoration:line-through;border-radius:3px}
 .living-lore .ll-compare>div+div mark {background:#23995b55;text-decoration:none}
+
+.living-lore .ll-item {display:flex;align-items:center;padding-right:7px;border-inline-start:3px solid transparent}
+.living-lore .ll-entry span,.living-lore .ll-entry small {max-width:100%}
+.living-lore .ll-enable {font-weight:600;display:flex;gap:6px;align-items:center}
+.living-lore .ll-overview {justify-content:space-between;font-size:.9em}
+.living-lore .ll-step {display:flex;align-items:center;gap:8px;margin:8px 0 0;font-size:1em}
+.living-lore .ll-step span {display:grid;place-items:center;border-radius:50%;background:#439d8b38;border:1px solid #52ae9b88;width:1.7em;height:1.7em;font-size:.9em}
+.living-lore .ll-hint {font-size:.92em;background:#8882;border-radius:5px;padding:8px}
+.living-lore .ll-ready,.living-lore .ll-lock[data-unlocked=true] {background:#439d8b38;border:1px solid #52ae9b99}
+.living-lore .ll-active {font-weight:600;opacity:1}
+.living-lore .ll-bulk summary {font-weight:normal;font-size:.9em}
+.living-lore .ll-track,.living-lore .ll-lock,.living-lore .ll-field-actions button.menu_button {display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 8px;min-height:34px}
+.living-lore button.ll-track {min-width:4.6em}
+.living-lore button.ll-track[data-tracked=false],.living-lore button[data-do=scan]:enabled {background:#439d8b38;border:1px solid #52ae9b99;font-weight:600}
+.living-lore .ll-entry:focus-visible,.living-lore button.menu_button:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.living-lore .ll-status:empty {display:none}
+.living-lore details>small {display:block;margin:4px 0}

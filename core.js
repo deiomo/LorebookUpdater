@@ -1,6 +1,16 @@
 // Pure functions shared by the extension and its tests.
 export const key = (world, uid) => JSON.stringify([world, String(uid)]);
 export const defaults = () => ({version:1, enabled:false, mode:'review', interval:20, overlap:2, profile:'', entries:{}, pending:[], cursor:null, runs:0});
+// A tracked entry only participates in scans once it has an unlocked field.
+// Keep the list, editor and scanner in sync even when permissions are retained.
+export function trackingStatus(entry,problem=''){
+    const unlocked=entry?.fields.filter(f=>f.allow).length??0;
+    const tracked=!!entry?.track;
+    const ready=tracked&&!problem&&!entry.suspended&&unlocked>0;
+    const label=!tracked?'Not tracked':problem?'Blocked':entry.suspended?'Suspended':
+        !entry.fields.length?'No fields':!unlocked?'All fields locked':unlocked+' unlocked';
+    return {tracked,unlocked,ready,label};
+}
 export function transcript(chat) {
     return chat.flatMap((m,i) => m.is_system || !m.mes ? [] :
         [{id:i, role:m.is_user?'user':'assistant', name:m.name, text:String(m.mes)}]);
